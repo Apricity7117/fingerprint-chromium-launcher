@@ -20,6 +20,7 @@ pub struct DefaultsConfig {
     pub base_args: Vec<String>,
     pub launcher_preferences: Map<String, Value>,
     pub stop_timeout_ms: u64,
+    pub launch_pid_timeout_ms: u64,
     pub version_detect_timeout_ms: u64,
     pub spoofing_min_major_version: u32,
     pub random_seed_max: u32,
@@ -77,6 +78,7 @@ mod tests {
     fn configs_are_valid() {
         assert!(!DEFAULTS.base_args.is_empty());
         assert!(DEFAULTS.stop_timeout_ms > 0);
+        assert!(DEFAULTS.launch_pid_timeout_ms > 0);
         assert!(!os_defaults().chromium_path.is_empty());
         for platform in ["macos", "windows", "linux"] {
             let rec = PRESETS

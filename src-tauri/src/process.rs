@@ -79,6 +79,86 @@ pub fn is_browser_main(cmd: &[OsString]) -> bool {
         && !args.iter().any(|arg| arg.starts_with("--type="))
 }
 
+/// 构造 macOS `/usr/bin/open` 的参数列表：`-n -a <bundle> [--args <args...>]`。
+pub fn macos_open_args(bundle: &Path, args: &[String]) -> Vec<OsString> {
+    let mut open_args = vec![
+        OsString::from("-n"),
+        OsString::from("-a"),
+        bundle.as_os_str().to_os_string(),
+    ];
+    if !args.is_empty() {
+        open_args.push(OsString::from("--args"));
+        open_args.extend(args.iter().map(OsString::from));
+    }
+    open_args
+}
+
+/// 在 macOS 上通过 `/usr/bin/open -n -a` 启动 `.app` 应用包，使浏览器独立承担系统隐私责任进程。
+///
+/// Args:
+///     bundle: `.app` 应用包目录路径。
+///     executable: 配置中的目标路径（可能与 `bundle` 相同或指向包内可执行文件）。
+///     args: 传递给浏览器的启动参数。
+///
+/// Returns:
+///     `open` 成功返回 `Ok(())`；路径无效或退出码非零返回中文错误信息。
+#[cfg(target_os = "macos")]
+pub fn spawn_macos_app(bundle: &Path, executable: &Path, args: &[String]) -> Result<(), String> {
+    if !bundle.is_dir() {
+        return Err(format!("浏览器应用包不存在（{}）", bundle.display()));
+    }
+    if executable != bundle && !executable.is_file() {
+        return Err(format!("浏览器可执行文件不存在（{}）", executable.display()));
+    }
+    let output = Command::new("/usr/bin/open")
+        .args(macos_open_args(bundle, args))
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .output()
+        .map_err(|e| format!("无法通过系统启动浏览器（{}）: {e}", bundle.display()))?;
+    if output.status.success() {
+        return Ok(());
+    }
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let detail = stderr.trim();
+    if detail.is_empty() {
+        Err(format!(
+            "无法通过系统启动浏览器（{}），退出状态: {}",
+            bundle.display(),
+            output.status
+        ))
+    } else {
+        Err(format!(
+            "无法通过系统启动浏览器（{}）: {detail}",
+            bundle.display()
+        ))
+    }
+}
+
+/// 在限定时间内轮询 `SingletonLock` 等待浏览器主进程出现（使用独立检测器，不阻塞主锁）。
+///
+/// Args:
+///     id: 环境 ID。
+///     user_data_dir: 该环境的用户数据目录。
+///     timeout: 最长等待时长。
+///
+/// Returns:
+///     检测到运行中的浏览器主进程返回 `Some(pid)`，超时返回 `None`。
+pub fn wait_for_running_pid(id: &str, user_data_dir: &Path, timeout: Duration) -> Option<u32> {
+    let mut detector = Detector::default();
+    let deadline = Instant::now() + timeout;
+    loop {
+        if let Some(pid) = detector.running_pid(id, user_data_dir) {
+            return Some(pid);
+        }
+        if Instant::now() >= deadline {
+            return None;
+        }
+        thread::sleep(Duration::from_millis(50));
+    }
+}
+
 /// 以脱钩方式启动进程：独立进程组、丢弃标准输入输出，并在后台线程回收退出状态。
 ///
 /// Args:
@@ -359,5 +439,62 @@ mod tests {
         std::os::unix::fs::symlink(outside.path(), prefix.path().join("chrome_deadbeef")).unwrap();
         assert!(remove_data_dir(prefix.path(), "chrome_deadbeef").is_err());
         assert!(outside.path().exists());
+    }
+
+    #[test]
+    fn builds_macos_open_args() {
+        let with_args = macos_open_args(
+            Path::new("/Applications/Google Chrome.app"),
+            &[
+                "--fingerprint=1".to_string(),
+                "--user-data-dir=/d/chrome_0123abcd".to_string(),
+            ],
+        );
+        assert_eq!(
+            with_args,
+            [
+                OsString::from("-n"),
+                OsString::from("-a"),
+                OsString::from("/Applications/Google Chrome.app"),
+                OsString::from("--args"),
+                OsString::from("--fingerprint=1"),
+                OsString::from("--user-data-dir=/d/chrome_0123abcd"),
+            ]
+        );
+
+        let empty = macos_open_args(Path::new("/Applications/Chromium.app"), &[]);
+        assert_eq!(
+            empty,
+            [
+                OsString::from("-n"),
+                OsString::from("-a"),
+                OsString::from("/Applications/Chromium.app"),
+            ]
+        );
+    }
+
+    #[test]
+    fn wait_for_running_pid_times_out_when_missing() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(
+            wait_for_running_pid("x", dir.path(), Duration::from_millis(80)),
+            None
+        );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn spawn_macos_app_rejects_missing_paths() {
+        let dir = tempfile::tempdir().unwrap();
+        let missing_bundle = dir.path().join("Missing.app");
+        let missing_exec = missing_bundle.join("Contents/MacOS/Missing");
+        let err = spawn_macos_app(&missing_bundle, &missing_exec, &[]).unwrap_err();
+        assert!(err.contains("应用包不存在"), "{err}");
+
+        let existing_bundle = dir.path().join("Chromium.app");
+        fs::create_dir_all(&existing_bundle).unwrap();
+        let missing_inner = existing_bundle.join("Contents/MacOS/Chromium");
+        let err = spawn_macos_app(&existing_bundle, &missing_inner, &[]).unwrap_err();
+        assert!(err.contains("可执行文件不存在"), "{err}");
     }
 }

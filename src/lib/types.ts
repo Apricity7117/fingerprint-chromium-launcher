@@ -51,7 +51,7 @@ export interface CommandPreview {
 }
 
 export interface LaunchResult {
-  pid: number;
+  pid: number | null;
   command: string;
 }
 

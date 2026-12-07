@@ -54,11 +54,21 @@ pub fn flag_mode(major: Option<u32>) -> FlagMode {
     }
 }
 
+/// 从路径或其祖先目录中提取 `.app` 应用包目录（如 `/Applications/Chromium.app`）。
+///
+/// Args:
+///     path: 浏览器可执行文件或 `.app` 应用包路径。
+///
+/// Returns:
+///     命中 `.app` 扩展名目录时返回该路径，否则返回 `None`。
+pub fn app_bundle_path(path: &Path) -> Option<&Path> {
+    path.ancestors()
+        .find(|dir| dir.extension().is_some_and(|ext| ext == "app"))
+}
+
 /// 从可执行文件所在的 `.app` 包读取 `CFBundleShortVersionString`。
 pub fn version_from_bundle(executable: &Path) -> Option<String> {
-    let bundle = executable
-        .ancestors()
-        .find(|dir| dir.extension().is_some_and(|ext| ext == "app"))?;
+    let bundle = app_bundle_path(executable)?;
     let value = plist::Value::from_file(bundle.join("Contents").join("Info.plist")).ok()?;
     let version = value
         .as_dictionary()?
@@ -232,11 +242,37 @@ fn shell_quote(word: &str) -> String {
     }
 }
 
-/// 生成可直接粘贴到 shell 的完整命令字符串。
-pub fn command_display(executable: &Path, args: &[String]) -> String {
-    let mut words = vec![shell_quote(&executable.to_string_lossy())];
+/// 按平台策略生成可直接粘贴到 shell 的完整命令字符串。
+///
+/// Args:
+///     executable: 浏览器可执行文件或 `.app` 路径。
+///     args: 启动参数列表。
+///     use_macos_open: 为 `true` 且目标位于 `.app` 包内时以 `open -n -a` 形式展示。
+///
+/// Returns:
+///     按 POSIX shell 规则引用后的命令行字符串。
+pub fn command_display_for(executable: &Path, args: &[String], use_macos_open: bool) -> String {
+    let mut words = if use_macos_open && let Some(bundle) = app_bundle_path(executable) {
+        let mut open_words = vec![
+            "open".to_string(),
+            "-n".to_string(),
+            "-a".to_string(),
+            shell_quote(&bundle.to_string_lossy()),
+        ];
+        if !args.is_empty() {
+            open_words.push("--args".to_string());
+        }
+        open_words
+    } else {
+        vec![shell_quote(&executable.to_string_lossy())]
+    };
     words.extend(args.iter().map(String::as_str).map(shell_quote));
     words.join(" ")
+}
+
+/// 生成可直接粘贴到 shell 的完整命令字符串（macOS `.app` 自动展示为 `open -n -a`）。
+pub fn command_display(executable: &Path, args: &[String]) -> String {
+    command_display_for(executable, args, cfg!(target_os = "macos"))
 }
 
 #[cfg(test)]
@@ -387,14 +423,50 @@ mod tests {
     }
 
     #[test]
-    fn command_display_quotes_spaces() {
-        let display = command_display(
+    fn resolves_app_bundle_path() {
+        assert_eq!(
+            app_bundle_path(Path::new("/Applications/Chromium.app/Contents/MacOS/Chromium")),
+            Some(Path::new("/Applications/Chromium.app"))
+        );
+        assert_eq!(
+            app_bundle_path(Path::new("/Applications/Google Chrome.app")),
+            Some(Path::new("/Applications/Google Chrome.app"))
+        );
+        assert_eq!(app_bundle_path(Path::new("/usr/bin/chromium")), None);
+    }
+
+    #[test]
+    fn command_display_quotes_spaces_and_handles_macos_open() {
+        let direct = command_display_for(
             Path::new("/Applications/Chromium.app/Contents/MacOS/Chromium"),
+            &["--fingerprint-gpu-renderer=Apple M2".to_string()],
+            false,
+        );
+        assert_eq!(
+            direct,
+            "/Applications/Chromium.app/Contents/MacOS/Chromium '--fingerprint-gpu-renderer=Apple M2'"
+        );
+
+        let macos_open = command_display_for(
+            Path::new("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"),
+            &["--fingerprint-gpu-renderer=Apple M2".to_string()],
+            true,
+        );
+        assert_eq!(
+            macos_open,
+            "open -n -a '/Applications/Google Chrome.app' --args '--fingerprint-gpu-renderer=Apple M2'"
+        );
+
+        let macos_open_no_args = command_display_for(Path::new("/Applications/Chromium.app"), &[], true);
+        assert_eq!(macos_open_no_args, "open -n -a /Applications/Chromium.app");
+
+        let plain = command_display(
+            Path::new("/usr/bin/chromium"),
             &["--fingerprint-gpu-renderer=Apple M2".to_string()],
         );
         assert_eq!(
-            display,
-            "/Applications/Chromium.app/Contents/MacOS/Chromium '--fingerprint-gpu-renderer=Apple M2'"
+            plain,
+            "/usr/bin/chromium '--fingerprint-gpu-renderer=Apple M2'"
         );
     }
 
