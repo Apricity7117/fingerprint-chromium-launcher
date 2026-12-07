@@ -122,6 +122,7 @@ fn full_profile_lifecycle() {
     );
 
     let launched = state.launch(&profile.id).unwrap();
+    let launched_pid = launched.pid.expect("直启流程应返回真实进程号");
     assert_eq!(launched.command, preview.display);
     let preferences = fs::read_to_string(dir.join("Default").join("Preferences")).unwrap();
     let preferences: serde_json::Value = serde_json::from_str(&preferences).unwrap();
@@ -136,7 +137,7 @@ fn full_profile_lifecycle() {
             .running_status()
             .unwrap()
             .get(&profile.id)
-            .is_some_and(|status| status.pid == launched.pid)
+            .is_some_and(|status| status.pid == launched_pid)
     }));
 
     // 启动器「重启」后仍能识别运行中的实例
@@ -177,6 +178,7 @@ fn deleting_running_profile_stops_it_first() {
         })
         .unwrap();
     let launched = state.launch(&profile.id).unwrap();
+    let launched_pid = launched.pid.expect("直启流程应返回真实进程号");
     assert!(wait_for(Duration::from_secs(5), || {
         state.running_status().unwrap().contains_key(&profile.id)
     }));
@@ -186,8 +188,59 @@ fn deleting_running_profile_stops_it_first() {
         .unwrap();
     assert_eq!(result.deleted.len(), 1);
     assert!(wait_for(Duration::from_secs(2), || !process::is_alive(
-        launched.pid
+        launched_pid
     )));
     // 未勾选删除数据时保留目录
     assert!(chromium::user_data_dir(&settings, &profile.id).exists());
+}
+
+#[test]
+fn wait_for_running_pid_finds_spawned_process() {
+    let dir = tempfile::tempdir().unwrap();
+    let user_data_dir = dir.path().join("chrome_11223344");
+    let args = [
+        "--fingerprint=1".to_string(),
+        format!("--user-data-dir={}", user_data_dir.display()),
+    ];
+    let pid = process::spawn_detached(&fake_chromium(), &args).unwrap();
+    assert_eq!(
+        process::wait_for_running_pid("p", &user_data_dir, Duration::from_secs(5)),
+        Some(pid)
+    );
+    process::stop_pid(pid, Duration::from_secs(3)).unwrap();
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_missing_app_bundle_preview_and_launch_error() {
+    let root = tempfile::tempdir().unwrap();
+    let state = AppState::new(root.path().join("app-data"));
+    let missing_exec = root
+        .path()
+        .join("Missing.app")
+        .join("Contents/MacOS/Missing");
+    let settings = Settings {
+        chromium_path: missing_exec.to_string_lossy().into_owned(),
+        data_dir_prefix: root.path().join("browsers").to_string_lossy().into_owned(),
+    };
+    state.store().save_settings(&settings).unwrap();
+    let profile = state
+        .store()
+        .create_profile(Profile {
+            name: "缺失应用包".to_string(),
+            fingerprint: 42,
+            ..Profile::default()
+        })
+        .unwrap();
+
+    let preview = state.preview_command(&profile).unwrap();
+    assert!(
+        preview.display.starts_with("open -n -a "),
+        "{}",
+        preview.display
+    );
+    assert!(preview.display.contains(" --args "), "{}", preview.display);
+
+    let err = state.launch(&profile.id).unwrap_err();
+    assert!(err.contains("应用包不存在"), "{err}");
 }

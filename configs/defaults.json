@@ -23,6 +23,7 @@
   },
   "status_poll_interval_ms": 2000,
   "stop_timeout_ms": 2000,
+  "launch_pid_timeout_ms": 2000,
   "version_detect_timeout_ms": 3000,
   "spoofing_min_major_version": 144,
   "default_seed": 1018,

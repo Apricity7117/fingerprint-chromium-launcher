@@ -148,7 +148,7 @@ pub struct CommandPreview {
 /// 启动结果。
 #[derive(Debug, Clone, Serialize)]
 pub struct LaunchResult {
-    pub pid: u32,
+    pub pid: Option<u32>,
     pub command: String,
 }
 

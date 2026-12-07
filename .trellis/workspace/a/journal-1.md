@@ -71,3 +71,26 @@ Linux apt 改多镜像回退+缓存解决 azure 镜像超时；[macos] 时 ci.ym
 ### Status
 
 [OK] **Completed**
+
+
+## Session 4: macOS 通过 open 启动应用包以恢复 Passkey 扫码
+<!-- trellis-session: v=2 fp=8a51a32ec7a45e8a -->
+
+**Date**: 2026-12-07
+**Task**: macOS 通过 open 启动应用包以恢复 Passkey 扫码
+**Branch**: `feat/macos-open-launch`
+
+### Summary
+
+macOS 下识别 Chromium .app 应用包并改用 open -n -a 启动，使浏览器独立承担系统隐私责任进程以恢复跨设备 Passkey 蓝牙扫码；同步更新命令预览、进程号短等待、单元与集成测试及后端规范，CI 双平台测试与 macOS 打包一次通过。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `66be1e1` | 🐛 fix: macOS 下通过 open 启动应用包以恢复 Passkey 扫码 [macos] |
+| `33843e8` | 💄 style: CI 自动格式化与更新 Cargo.lock |
+
+### Status
+
+[OK] **Completed**

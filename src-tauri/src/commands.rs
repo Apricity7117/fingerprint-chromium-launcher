@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime};
 
@@ -108,8 +108,13 @@ impl AppState {
         {
             log::warn!("环境 {id} 使用 --disable-encryption，本地 Cookie / 密码保护强度降低");
         }
-        let pid = process::spawn_detached(&executable, &args)?;
-        log::info!("已启动环境 {id}（PID {pid}）: {command}");
+        let pid = launch_browser(id, &executable, &dir, &args)?;
+        match pid {
+            Some(pid) => log::info!("已启动环境 {id}（PID {pid}）: {command}"),
+            None => {
+                log::info!("已通过系统启动环境 {id}（等待进程号超时，将由状态轮询接管）: {command}")
+            }
+        }
         Ok(LaunchResult { pid, command })
     }
 
@@ -160,6 +165,26 @@ impl AppState {
         }
         Ok(result)
     }
+}
+
+/// 按平台策略启动浏览器：macOS `.app` 走系统 `open -n -a`，其余路径走脱钩直启。
+fn launch_browser(
+    id: &str,
+    executable: &Path,
+    user_data_dir: &Path,
+    args: &[String],
+) -> CmdResult<Option<u32>> {
+    #[cfg(target_os = "macos")]
+    if let Some(bundle) = chromium::app_bundle_path(executable) {
+        process::spawn_macos_app(bundle, executable, args)?;
+        let timeout = Duration::from_millis(DEFAULTS.launch_pid_timeout_ms);
+        return Ok(process::wait_for_running_pid(id, user_data_dir, timeout));
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = (id, user_data_dir);
+
+    let pid = process::spawn_detached(executable, args)?;
+    Ok(Some(pid))
 }
 
 /// 在阻塞线程池中执行业务逻辑，避免文件 I/O、等待进程退出等操作阻塞异步运行时。
