@@ -234,7 +234,11 @@ fn macos_missing_app_bundle_preview_and_launch_error() {
         .unwrap();
 
     let preview = state.preview_command(&profile).unwrap();
-    assert!(preview.display.starts_with("open -n -a "), "{}", preview.display);
+    assert!(
+        preview.display.starts_with("open -n -a "),
+        "{}",
+        preview.display
+    );
     assert!(preview.display.contains(" --args "), "{}", preview.display);
 
     let err = state.launch(&profile.id).unwrap_err();

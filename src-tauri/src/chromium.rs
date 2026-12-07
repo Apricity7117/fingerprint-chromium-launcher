@@ -425,7 +425,9 @@ mod tests {
     #[test]
     fn resolves_app_bundle_path() {
         assert_eq!(
-            app_bundle_path(Path::new("/Applications/Chromium.app/Contents/MacOS/Chromium")),
+            app_bundle_path(Path::new(
+                "/Applications/Chromium.app/Contents/MacOS/Chromium"
+            )),
             Some(Path::new("/Applications/Chromium.app"))
         );
         assert_eq!(
@@ -457,7 +459,8 @@ mod tests {
             "open -n -a '/Applications/Google Chrome.app' --args '--fingerprint-gpu-renderer=Apple M2'"
         );
 
-        let macos_open_no_args = command_display_for(Path::new("/Applications/Chromium.app"), &[], true);
+        let macos_open_no_args =
+            command_display_for(Path::new("/Applications/Chromium.app"), &[], true);
         assert_eq!(macos_open_no_args, "open -n -a /Applications/Chromium.app");
 
         let plain = command_display(

@@ -111,9 +111,9 @@ impl AppState {
         let pid = launch_browser(id, &executable, &dir, &args)?;
         match pid {
             Some(pid) => log::info!("已启动环境 {id}（PID {pid}）: {command}"),
-            None => log::info!(
-                "已通过系统启动环境 {id}（等待进程号超时，将由状态轮询接管）: {command}"
-            ),
+            None => {
+                log::info!("已通过系统启动环境 {id}（等待进程号超时，将由状态轮询接管）: {command}")
+            }
         }
         Ok(LaunchResult { pid, command })
     }

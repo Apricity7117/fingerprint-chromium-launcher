@@ -108,7 +108,10 @@ pub fn spawn_macos_app(bundle: &Path, executable: &Path, args: &[String]) -> Res
         return Err(format!("浏览器应用包不存在（{}）", bundle.display()));
     }
     if executable != bundle && !executable.is_file() {
-        return Err(format!("浏览器可执行文件不存在（{}）", executable.display()));
+        return Err(format!(
+            "浏览器可执行文件不存在（{}）",
+            executable.display()
+        ));
     }
     let output = Command::new("/usr/bin/open")
         .args(macos_open_args(bundle, args))
